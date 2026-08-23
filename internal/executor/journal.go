@@ -85,4 +85,6 @@ func (j *Journal) Last(sequence int) (JournalEntry, bool) {
 	return JournalEntry{}, false
 }
 
-func journalKey(_ string, sequence int) string { return fmt.Sprintf("segment-%d", sequence) }
+func journalKey(campaignID string, sequence int) string {
+	return fmt.Sprintf("%s:segment-%d", campaignID, sequence)
+}
