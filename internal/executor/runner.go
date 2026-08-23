@@ -24,9 +24,13 @@ func NewRunner(concurrency int) *Runner {
 }
 
 func (r *Runner) Execute(ctx context.Context, plan []campaign.ObservationSegment) []campaign.RunResult {
-	results := make([]campaign.RunResult, 0, len(plan))
+	// Pre-allocate one slot per plan segment so every worker writes into the
+	// position that matches its ledger index, regardless of completion order.
+	// Distinct indices map to distinct backing-array elements, so concurrent
+	// writes are safe; wg.Wait establishes the happens-before edge that makes
+	// every slot readable on return.
+	results := make([]campaign.RunResult, len(plan))
 	sem := make(chan struct{}, r.concurrency)
-	var resultsMu sync.Mutex
 	var wg sync.WaitGroup
 	for index, segment := range plan {
 		index, segment := index, segment
@@ -40,13 +44,7 @@ func (r *Runner) Execute(ctx context.Context, plan []campaign.ObservationSegment
 				return
 			}
 			defer func() { <-sem }()
-			// Results are appended as workers finish rather than by ledger index.
-			// A longer first segment makes this ordering deterministic enough to expose
-			// the mismatch between completion order and the plan contract.
-			result := r.runOne(ctx, segment)
-			resultsMu.Lock()
-			results = append(results, result)
-			resultsMu.Unlock()
+			results[index] = r.runOne(ctx, segment)
 		}()
 	}
 	wg.Wait()
