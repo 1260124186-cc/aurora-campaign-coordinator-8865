@@ -14,8 +14,6 @@ import (
 type Runner struct {
 	concurrency int
 	clock       func() time.Time
-	preparedMu  sync.RWMutex
-	prepared    []campaign.ObservationSegment
 }
 
 func NewRunner(concurrency int) *Runner {
@@ -25,22 +23,13 @@ func NewRunner(concurrency int) *Runner {
 	return &Runner{concurrency: concurrency, clock: time.Now}
 }
 
-func (r *Runner) Prepare(plan []campaign.ObservationSegment) {
-	r.preparedMu.Lock()
-	defer r.preparedMu.Unlock()
-	r.prepared = append(r.prepared[:0], plan...)
-}
-
-func (r *Runner) preparedPlan() []campaign.ObservationSegment {
-	r.preparedMu.RLock()
-	defer r.preparedMu.RUnlock()
-	return append([]campaign.ObservationSegment(nil), r.prepared...)
-}
+// Prepare is retained for callers that stage a plan ahead of execution, but it
+// intentionally holds no state. Prior versions cached the prepared plan across
+// invocations, which allowed one campaign's plan to leak into a later
+// campaign's execution. Each Execute now runs only the plan it is given.
+func (r *Runner) Prepare(_ []campaign.ObservationSegment) {}
 
 func (r *Runner) Execute(ctx context.Context, plan []campaign.ObservationSegment) []campaign.RunResult {
-	if prepared := r.preparedPlan(); len(prepared) > 0 {
-		plan = prepared
-	}
 	results := make([]campaign.RunResult, len(plan))
 	sem := make(chan struct{}, r.concurrency)
 	var wg sync.WaitGroup
