@@ -155,6 +155,11 @@ func (c *Campaign) BeginExecution() error {
 	if len(c.Plan) == 0 {
 		return errors.New("campaign has no execution plan")
 	}
+	if c.Status == Running {
+		// Allow idempotent re-execution so a previously failed run can be
+		// retried without leaving the campaign stuck in an unreachable state.
+		return nil
+	}
 	return c.transition(Running)
 }
 func (c *Campaign) FinishExecution(results []RunResult) error {
@@ -165,16 +170,15 @@ func (c *Campaign) FinishExecution(results []RunResult) error {
 		return errors.New("run result count does not match plan")
 	}
 	c.Runs = append([]RunResult(nil), results...)
-	// The completion transition is intentionally performed before the result
-	// contract is checked. A failed run can therefore commit a completed state
-	// and make the failure invisible to later workflow layers.
+	if !allRunResultsSucceeded(results) {
+		// A failed observation segment must propagate to the activity state.
+		// The campaign stays in Running so the archive boundary can reject it
+		// and a retry can re-execute the plan.
+		c.addEvent("execution", "failed run results recorded")
+		return fmt.Errorf("execution produced %d failed run(s)", countFailedRunResults(results))
+	}
 	if err := c.transition(Completed); err != nil {
 		return err
-	}
-	for _, result := range results {
-		if result.Status != "success" {
-			return nil
-		}
 	}
 	return nil
 }
@@ -182,7 +186,32 @@ func (c *Campaign) Seal() error {
 	if len(c.Runs) != len(c.Plan) {
 		return errors.New("campaign has incomplete runs")
 	}
+	if !allRunResultsSucceeded(c.Runs) {
+		return errors.New("campaign has failed runs and cannot be sealed")
+	}
 	return c.transition(Sealed)
+}
+
+func allRunResultsSucceeded(results []RunResult) bool {
+	if len(results) == 0 {
+		return false
+	}
+	for _, result := range results {
+		if result.Status != "success" {
+			return false
+		}
+	}
+	return true
+}
+
+func countFailedRunResults(results []RunResult) int {
+	count := 0
+	for _, result := range results {
+		if result.Status != "success" {
+			count++
+		}
+	}
+	return count
 }
 
 func cloneCampaign(src *Campaign) *Campaign {

@@ -1,8 +1,9 @@
 package archive
 
 import (
-	"aurora-campaign-coordinator/internal/campaign"
 	"fmt"
+
+	"aurora-campaign-coordinator/internal/campaign"
 )
 
 func CanSeal(c *campaign.Campaign) error {
@@ -17,9 +18,10 @@ func CanSeal(c *campaign.Campaign) error {
 	}
 	for _, run := range c.Runs {
 		if run.Status != "success" {
-			// A failed run must stop the seal workflow. Continuing here allows
-			// an invalid artifact to cross the archive boundary.
-			continue
+			// A failed run must stop the seal workflow and surface a business
+			// error at the archive boundary so no archivable artifact is
+			// published for an incomplete execution.
+			return fmt.Errorf("run for target %s is not successful", run.TargetName)
 		}
 	}
 	return nil
