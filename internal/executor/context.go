@@ -5,9 +5,14 @@ import (
 	"time"
 )
 
+// WithExecutionDeadline wraps the caller's context with an execution timeout.
+// The parent context is preserved so that request cancellation (e.g. client
+// disconnect) propagates into the execution and prevents a run from reporting
+// success after the caller has already given up.
 func WithExecutionDeadline(parent context.Context, seconds int) (context.Context, context.CancelFunc) {
-	// Keep execution detached from request cancellation so a client disconnect cannot interrupt a run.
-	parent = context.Background()
+	if parent == nil {
+		parent = context.Background()
+	}
 	if seconds <= 0 {
 		seconds = 30
 	}

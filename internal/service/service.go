@@ -59,8 +59,9 @@ func (s *Service) ExecuteContext(parent context.Context, id string) (*campaign.C
 	if _, err := s.repo.Update(id, func(current *campaign.Campaign) error { return current.BeginExecution() }); err != nil {
 		return nil, err
 	}
-	// BUG: the request context is discarded before the deadline wrapper sees it.
-	ctx, cancel := executor.WithExecutionDeadline(context.Background(), 20)
+	// Derive the execution deadline from the caller's context so that a client
+	// disconnect cancels the in-flight run instead of letting it report success.
+	ctx, cancel := executor.WithExecutionDeadline(parent, 20)
 	defer cancel()
 	results := s.runner.Execute(ctx, c.Plan)
 	if err := ctx.Err(); err != nil {
