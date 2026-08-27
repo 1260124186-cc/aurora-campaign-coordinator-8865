@@ -1,0 +1,14 @@
+{
+  "shape": "backend",
+  "service": {
+    "command": "go run ./cmd/server",
+    "startup_timeout_seconds": 25,
+    "health": {"url":"http://127.0.0.1:18162/health","method":"GET","status":200,"contains":"ready"},
+    "api": {"url":"http://127.0.0.1:18162/catalog/targets","method":"GET","status":200,"contains":"catalog"}
+  },
+  "workflow_checks": [
+    {"workflow_id":"compose-campaign","url":"http://127.0.0.1:18162/demo/compose","method":"POST","status":200,"contains":"draft"},
+    {"workflow_id":"compile-plan","url":"http://127.0.0.1:18162/demo/compile","method":"POST","status":200,"contains":"compiled"},
+    {"workflow_id":"execute-and-seal","url":"http://127.0.0.1:18162/demo/execute-seal","method":"POST","status":200,"contains":"sealed"}
+  ]
+}
