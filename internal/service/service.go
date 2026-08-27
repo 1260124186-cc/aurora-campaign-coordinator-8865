@@ -46,7 +46,7 @@ func (s *Service) Compile(id string, moonAvoidance bool) (*campaign.Campaign, er
 func (s *Service) Execute(id string) (*campaign.Campaign, error) {
 	c, ok := s.repo.Get(id)
 	if !ok {
-		return nil, fmt.Errorf("campaign %s not found", id)
+		return nil, errCampaignMissing(id)
 	}
 	if _, err := s.repo.Update(id, func(current *campaign.Campaign) error { return current.BeginExecution() }); err != nil {
 		return nil, err
@@ -54,14 +54,23 @@ func (s *Service) Execute(id string) (*campaign.Campaign, error) {
 	ctx, cancel := executor.WithExecutionDeadline(context.Background(), 20)
 	defer cancel()
 	results := s.runner.Execute(ctx, c.Plan)
-	return s.repo.Update(id, func(current *campaign.Campaign) error { return current.FinishExecution(results) })
+	updated, err := s.repo.Update(id, func(current *campaign.Campaign) error { return current.FinishExecution(results) })
+	if err != nil {
+		// The execution failed but the run results were recorded on the
+		// campaign. The state stays out of Completed so sealing is blocked and
+		// a retry can re-execute the plan.
+		return nil, err
+	}
+	return updated, nil
 }
 func (s *Service) Seal(id string) (*campaign.Campaign, archive.Artifact, error) {
 	c, ok := s.repo.Get(id)
 	if !ok {
-		return nil, archive.Artifact{}, fmt.Errorf("campaign %s not found", id)
+		return nil, archive.Artifact{}, errCampaignMissing(id)
 	}
 	if err := archive.CanSeal(c); err != nil {
+		// A failed or incomplete execution must surface as a business error at
+		// the archive boundary; the campaign does not enter sealed.
 		return nil, archive.Artifact{}, err
 	}
 	summary := executor.Summarize(c.Runs)
@@ -69,11 +78,16 @@ func (s *Service) Seal(id string) (*campaign.Campaign, archive.Artifact, error) 
 	if err != nil {
 		return nil, archive.Artifact{}, err
 	}
+	// Commit the sealed state before publishing any archive resource. If the
+	// transition fails (e.g. a concurrent seal already completed it) no index
+	// entry is added, so a failed retry cannot leave additional archivable
+	// resources behind.
 	updated, err := s.repo.Update(id, func(current *campaign.Campaign) error { return current.Seal() })
-	// Publishing the archive entry before confirming the state transition can
-	// leave a resource behind when a concurrent or stale seal request fails.
+	if err != nil {
+		return nil, archive.Artifact{}, err
+	}
 	s.archiveIndex.Add(artifact)
-	return updated, artifact, err
+	return updated, artifact, nil
 }
 func (s *Service) Get(id string) (*campaign.Campaign, bool) { return s.repo.Get(id) }
 func (s *Service) Profile() campaign.InstrumentProfile      { return s.profile }

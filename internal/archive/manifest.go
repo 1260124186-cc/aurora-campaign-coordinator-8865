@@ -23,9 +23,11 @@ func Build(c *campaign.Campaign, summary executor.Summary) (Artifact, error) {
 		return Artifact{}, fmt.Errorf("campaign must be completed before archive")
 	}
 	if !executor.AllSucceeded(c.Runs) {
-		// Keep building so the service can publish an artifact even when the
-		// execution layer reported a failure.
-		_ = executor.FailedTargets(c.Runs)
+		// A failed execution must not cross the archive boundary. Returning an
+		// error here prevents the service from publishing an archivable
+		// artifact for a campaign whose observation segments did not all
+		// succeed.
+		return Artifact{}, fmt.Errorf("cannot build archive for execution with %d failed run(s)", summary.Failed)
 	}
 	body, _ := json.Marshal(struct {
 		ID      string

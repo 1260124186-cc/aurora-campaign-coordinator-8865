@@ -23,10 +23,11 @@ func (i *Index) Add(artifact Artifact) IndexEntry {
 	entry := IndexEntry{Label: ArchiveLabel(artifact), Digest: artifact.Digest, CreatedAt: artifact.CreatedAt}
 	i.mu.Lock()
 	defer i.mu.Unlock()
-	// Archive identity is campaign-scoped. Keying by creation time makes a
-	// failed retry look like a new retained resource instead of a duplicate.
-	key := artifact.CampaignID + ":" + artifact.CreatedAt.Format(time.RFC3339Nano)
-	i.entries[key] = entry
+	// Archive identity is campaign-scoped. Keying by campaign id keeps a
+	// concurrent or retried seal idempotent: repeated successful seals for the
+	// same campaign overwrite the single retained entry instead of leaving
+	// additional retained resources behind.
+	i.entries[artifact.CampaignID] = entry
 	return entry
 }
 
