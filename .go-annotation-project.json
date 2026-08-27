@@ -1,0 +1,24 @@
+{
+  "schema_version": 1,
+  "name": "aurora-campaign-coordinator",
+  "summary": "协调天文观测活动、仪器配置、夜间执行计划和档案封存的本地研究服务",
+  "user_roles": ["观测科学家", "仪器操作员", "档案管理员"],
+  "entities": ["campaign", "target", "instrument profile", "observation run", "archive artifact"],
+  "workflows": [
+    {"id":"compose-campaign","name":"创建并整理观测活动","actor":"观测科学家","entry":"POST /campaigns 与 POST /campaigns/{id}/targets","steps":["创建草稿活动并初始化事件时间线","校验坐标和曝光时长后添加多个天体目标"],"success":"返回带目标摘要的 draft 活动","failure":"无效坐标、重复目标或不合理曝光返回业务错误","verification":"调用演示创建接口并检查 draft 标识"},
+    {"id":"compile-plan","name":"编译夜间执行计划","actor":"仪器操作员","entry":"POST /campaigns/{id}/compile","steps":["读取仪器配置并校验波段与可见性","按优先级和曝光预算生成观察段"],"success":"返回包含 compiled 标识和观察段数的活动","failure":"容量不足、目标过少或配置缺失返回业务错误","verification":"调用演示编译接口并检查 compiled 标识"},
+    {"id":"execute-and-seal","name":"执行并封存观测活动","actor":"档案管理员","entry":"POST /campaigns/{id}/execute 与 POST /campaigns/{id}/seal","steps":["并发执行观察段并汇总运行产物","校验全部运行成功后生成档案摘要"],"success":"返回 sealed 状态和档案校验摘要","failure":"未完成运行或失败目标阻止封存","verification":"调用演示执行封存接口并检查 sealed 标识"}
+  ],
+  "module_plan": [
+    {"package":"internal/campaign","workflow_ids":["compose-campaign","compile-plan","execute-and-seal"]},
+    {"package":"internal/planner","workflow_ids":["compile-plan"]},
+    {"package":"internal/executor","workflow_ids":["execute-and-seal"]},
+    {"package":"internal/archive","workflow_ids":["execute-and-seal"]},
+    {"package":"internal/httpapi","workflow_ids":["compose-campaign","compile-plan","execute-and-seal"]}
+  ],
+  "interfaces": [
+    {"name":"campaign composition API","workflow_ids":["compose-campaign"]},
+    {"name":"plan compilation API","workflow_ids":["compile-plan"]},
+    {"name":"execution and archive API","workflow_ids":["execute-and-seal"]}
+  ]
+}
