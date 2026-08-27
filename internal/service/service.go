@@ -57,9 +57,11 @@ func (s *Service) Execute(id string) (*campaign.Campaign, error) {
 	results := s.runner.Execute(ctx, c.Plan)
 	contract := executor.NewContract(c.Plan, s.profile.MaxConcurrentRuns)
 	if err := contract.Verify(results); err != nil {
+		_, _ = s.repo.Update(id, func(current *campaign.Campaign) error { return current.FinishExecution(results) })
 		return nil, fmt.Errorf("execution contract failed: %w", err)
 	}
 	if !executor.AllSucceeded(results) {
+		_, _ = s.repo.Update(id, func(current *campaign.Campaign) error { return current.FinishExecution(results) })
 		return nil, fmt.Errorf("execution failed for %s", strings.Join(executor.FailedTargets(results), ","))
 	}
 	return s.repo.Update(id, func(current *campaign.Campaign) error { return current.FinishExecution(results) })

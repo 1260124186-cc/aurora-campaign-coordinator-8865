@@ -105,7 +105,7 @@ func (c *Campaign) addEvent(kind, detail string) {
 	c.Events = append(c.Events, Event{At: time.Now().UTC(), Kind: kind, Detail: detail})
 }
 func (c *Campaign) transition(next Status) error {
-	valid := map[Status]map[Status]bool{Draft: {Compiled: true}, Compiled: {Running: true}, Running: {Completed: true}, Completed: {Sealed: true}}
+	valid := map[Status]map[Status]bool{Draft: {Compiled: true}, Compiled: {Running: true}, Running: {Completed: true, Compiled: true}, Completed: {Sealed: true}}
 	if !valid[c.Status][next] {
 		return fmt.Errorf("invalid transition %s -> %s", c.Status, next)
 	}
@@ -164,12 +164,14 @@ func (c *Campaign) FinishExecution(results []RunResult) error {
 	if len(results) != len(c.Plan) {
 		return errors.New("run result count does not match plan")
 	}
-	c.Runs = append([]RunResult(nil), results...)
 	for _, result := range results {
 		if result.Status != "success" {
-			return fmt.Errorf("campaign has failed run %s: %s", result.TargetName, result.Error)
+			c.Runs = nil
+			c.addEvent("execution-failed", fmt.Sprintf("%s: %s", result.TargetName, result.Error))
+			return c.transition(Compiled)
 		}
 	}
+	c.Runs = append([]RunResult(nil), results...)
 	return c.transition(Completed)
 }
 func (c *Campaign) Seal() error {
